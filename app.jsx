@@ -88,6 +88,28 @@ const Home = ({ setView, setMovieId }) => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
+  const [recentMovies, setRecentMovies] = useState([]);
+  const [loadingRecent, setLoadingRecent] = useState(false);
+
+  useEffect(() => {
+    const fetchRecentMovies = async () => {
+      setLoadingRecent(true);
+      try {
+        const currentYear = new Date().getFullYear();
+        const res = await fetch(`${OMDB_URL}&s=movie&y=${currentYear}&type=movie`);
+        const data = await res.json();
+        if (data.Response === "True") {
+          const withPosters = data.Search.filter(m => m.Poster && m.Poster !== "N/A");
+          setRecentMovies(withPosters.length > 0 ? withPosters.slice(0, 8) : data.Search.slice(0, 8));
+        }
+      } catch (err) {
+        console.error("Failed to fetch recent movies", err);
+      }
+      setLoadingRecent(false);
+    };
+    fetchRecentMovies();
+  }, []);
+
   useEffect(() => {
     if (debouncedSearchTerm.trim() === "") {
       setResults([]);
@@ -138,28 +160,52 @@ const Home = ({ setView, setMovieId }) => {
       {loading && <div className="loading">Searching...</div>}
       {error && debouncedSearchTerm && <div className="error">{error}</div>}
       
-      <div className="poster-grid">
-        {results.map(movie => (
-          <MovieCard 
-            key={movie.imdbID} 
-            movie={movie} 
-            onClick={() => {
-              setMovieId(movie.imdbID);
-              setView('detail');
-            }}
-            actionButton={
-              <button className="btn" onClick={() => addToWatchlist(movie)}>
-                + Add to Watchlist
-              </button>
-            }
-          />
-        ))}
-      </div>
+      {debouncedSearchTerm ? (
+        <div className="poster-grid">
+          {results.map(movie => (
+            <MovieCard 
+              key={movie.imdbID} 
+              movie={movie} 
+              onClick={() => {
+                setMovieId(movie.imdbID);
+                setView('detail');
+              }}
+              actionButton={
+                <button className="btn" onClick={() => addToWatchlist(movie)}>
+                  + Add to Watchlist
+                </button>
+              }
+            />
+          ))}
+        </div>
+      ) : (
+        <div className="recent-movies-section">
+          <h2 style={{ marginBottom: '20px' }}>Most Recent Movies</h2>
+          {loadingRecent ? (
+            <div className="loading">Loading recent movies...</div>
+          ) : (
+            <div className="poster-grid">
+              {recentMovies.map(movie => (
+                <MovieCard 
+                  key={movie.imdbID} 
+                  movie={movie} 
+                  onClick={() => {
+                    setMovieId(movie.imdbID);
+                    setView('detail');
+                  }}
+                  actionButton={
+                    <button className="btn" onClick={() => addToWatchlist(movie)}>
+                      + Add to Watchlist
+                    </button>
+                  }
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       {!loading && !error && results.length === 0 && debouncedSearchTerm && (
         <div className="empty-state">No results found for "{debouncedSearchTerm}"</div>
-      )}
-      {!loading && results.length === 0 && !debouncedSearchTerm && (
-        <div className="empty-state">Start typing to search for movies and TV shows.</div>
       )}
     </div>
   );
