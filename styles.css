@@ -77,6 +77,18 @@ nav {
   padding: 20px 0;
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
   margin-bottom: 30px;
+  gap: 20px;
+}
+
+.user-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.user-email {
+  color: var(--text-secondary);
+  font-size: 0.95rem;
 }
 
 .logo {
@@ -418,6 +430,48 @@ nav {
   background: var(--accent-color);
   color: var(--bg-color);
   border-color: var(--accent-color);
+}
+
+.auth-screen {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: calc(100vh - 120px);
+  padding: 40px 20px;
+}
+
+.auth-card {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 40px;
+  border-radius: var(--border-radius);
+  max-width: 420px;
+  width: 100%;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+}
+
+.auth-card h2 {
+  margin-bottom: 15px;
+}
+
+.auth-card p {
+  color: var(--text-secondary);
+  margin-bottom: 25px;
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+
+.auth-form label {
+  font-weight: 700;
+}
+
+.auth-toggle {
+  width: auto;
+  margin-top: 20px;
 }
 
 .status-badge {

@@ -1,5 +1,6 @@
-import { collection, addDoc, setDoc, doc, getDoc, onSnapshot, query, orderBy, deleteDoc } from "firebase/firestore";
-import { db } from "./firebase.js";
+import { collection, addDoc, setDoc, doc, getDoc, onSnapshot, query, orderBy, deleteDoc, where } from "firebase/firestore";
+import { db, auth } from "./firebase.js";
+import { createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "firebase/auth";
 
 const { useState, useEffect, useRef, useCallback } = React;
 
@@ -18,7 +19,7 @@ function useDebounce(value, delay) {
   return debouncedValue;
 }
 
-const NavBar = ({ currentView, setView }) => (
+const NavBar = ({ currentView, setView, user, onSignOut }) => (
   <nav>
     <div className="logo" onClick={() => setView('home')}>🎬 Reelmark</div>
     <div className="nav-links">
@@ -31,6 +32,12 @@ const NavBar = ({ currentView, setView }) => (
         onClick={() => setView('watchlist')}
       >My Watchlist</a>
     </div>
+    {user && (
+      <div className="user-actions">
+        <span className="user-email">{user.email}</span>
+        <button className="btn btn-secondary" onClick={onSignOut}>Sign Out</button>
+      </div>
+    )}
   </nav>
 );
 
@@ -45,6 +52,41 @@ const SearchBar = ({ searchTerm, setSearchTerm }) => (
     />
   </div>
 );
+
+const AuthScreen = ({ onLogin, onSignup, authError }) => {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [isCreating, setIsCreating] = useState(false);
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (isCreating) {
+      await onSignup(email, password);
+    } else {
+      await onLogin(email, password);
+    }
+  };
+
+  return (
+    <div className="auth-screen">
+      <div className="auth-card">
+        <h2>{isCreating ? "Create an account" : "Sign in to Reelmark"}</h2>
+        <p>Save your watchlist and reviews with a personal account.</p>
+        <form className="auth-form" onSubmit={handleSubmit}>
+          <label>Email</label>
+          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+          <label>Password</label>
+          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={6} />
+          {authError && <div className="error">{authError}</div>}
+          <button type="submit" className="btn">{isCreating ? "Create Account" : "Sign In"}</button>
+        </form>
+        <button className="btn btn-secondary auth-toggle" onClick={() => setIsCreating(!isCreating)}>
+          {isCreating ? "Already have an account? Sign in" : "Create a new account"}
+        </button>
+      </div>
+    </div>
+  );
+};
 
 const MovieCard = ({ movie, onClick, actionButton, statusBadge }) => {
   return (
@@ -81,7 +123,7 @@ const MovieCard = ({ movie, onClick, actionButton, statusBadge }) => {
   );
 };
 
-const Home = ({ setView, setMovieId }) => {
+const Home = ({ user, setView, setMovieId }) => {
   const [searchTerm, setSearchTerm] = useState("");
   const debouncedSearchTerm = useDebounce(searchTerm, 300);
   const [results, setResults] = useState([]);
@@ -136,8 +178,14 @@ const Home = ({ setView, setMovieId }) => {
   }, [debouncedSearchTerm]);
 
   const addToWatchlist = async (movie) => {
+    if (!user) {
+      alert("Please sign in to save movies to your watchlist.");
+      return;
+    }
+
     try {
-      await setDoc(doc(db, "watchlist", movie.imdbID), {
+      await setDoc(doc(db, "watchlist", `${user.uid}_${movie.imdbID}`), {
+        ownerId: user.uid,
         imdbId: movie.imdbID,
         title: movie.Title,
         year: movie.Year,
@@ -211,7 +259,7 @@ const Home = ({ setView, setMovieId }) => {
   );
 };
 
-const ReviewSection = ({ movie }) => {
+const ReviewSection = ({ movie, currentUser }) => {
   const [reviews, setReviews] = useState([]);
   const [name, setName] = useState("");
   const [rating, setRating] = useState(10);
@@ -246,11 +294,13 @@ const ReviewSection = ({ movie }) => {
         createdAt: new Date()
       });
       
-      // Update watchlist to watched = true
-      const watchlistRef = doc(db, "watchlist", movie.imdbID);
-      const watchlistSnap = await getDoc(watchlistRef);
-      if (watchlistSnap.exists()) {
-        await setDoc(watchlistRef, { watched: true }, { merge: true });
+      // Update watchlist to watched = true for the current user
+      if (currentUser) {
+        const watchlistRef = doc(db, "watchlist", `${currentUser.uid}_${movie.imdbID}`);
+        const watchlistSnap = await getDoc(watchlistRef);
+        if (watchlistSnap.exists()) {
+          await setDoc(watchlistRef, { watched: true }, { merge: true });
+        }
       }
 
       setName("");
@@ -324,7 +374,7 @@ const ReviewSection = ({ movie }) => {
   );
 };
 
-const MovieDetail = ({ id, setView }) => {
+const MovieDetail = ({ user, id, setView }) => {
   const [movie, setMovie] = useState(null);
   const [loading, setLoading] = useState(true);
   const [inWatchlist, setInWatchlist] = useState(false);
@@ -343,20 +393,30 @@ const MovieDetail = ({ id, setView }) => {
     };
     fetchDetail();
 
-    // Check watchlist status
-    const unsubscribe = onSnapshot(doc(db, "watchlist", id), (docSnap) => {
-      setInWatchlist(docSnap.exists());
-    });
+    // Check watchlist status for current user
+    let unsubscribe = () => {};
+    if (user) {
+      unsubscribe = onSnapshot(doc(db, "watchlist", `${user.uid}_${id}`), (docSnap) => {
+        setInWatchlist(docSnap.exists());
+      });
+    }
     return () => unsubscribe();
   }, [id]);
 
   const toggleWatchlist = async () => {
     if (!movie) return;
     try {
+      if (!user) {
+        alert("Please sign in to update your watchlist.");
+        return;
+      }
+
+      const watchlistId = `${user.uid}_${movie.imdbID}`;
       if (inWatchlist) {
-        await deleteDoc(doc(db, "watchlist", movie.imdbID));
+        await deleteDoc(doc(db, "watchlist", watchlistId));
       } else {
-        await setDoc(doc(db, "watchlist", movie.imdbID), {
+        await setDoc(doc(db, "watchlist", watchlistId), {
+          ownerId: user.uid,
           imdbId: movie.imdbID,
           title: movie.Title,
           year: movie.Year,
@@ -412,29 +472,35 @@ const MovieDetail = ({ id, setView }) => {
         </div>
       </div>
 
-      <ReviewSection movie={movie} />
+      <ReviewSection movie={movie} currentUser={user} />
     </div>
   );
 };
 
-const Watchlist = ({ setView, setMovieId }) => {
+const Watchlist = ({ user, setView, setMovieId }) => {
   const [items, setItems] = useState([]);
   const [filter, setFilter] = useState('all'); // all, unwatched, watched
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const q = query(collection(db, "watchlist"), orderBy("addedAt", "desc"));
+    if (!user) return;
+    const q = query(
+      collection(db, "watchlist"),
+      where("ownerId", "==", user.uid),
+      orderBy("addedAt", "desc")
+    );
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const data = snapshot.docs.map(doc => doc.data());
       setItems(data);
       setLoading(false);
     });
     return () => unsubscribe();
-  }, []);
+  }, [user]);
 
   const removeFromWatchlist = async (imdbId) => {
+    if (!user) return;
     try {
-      await deleteDoc(doc(db, "watchlist", imdbId));
+      await deleteDoc(doc(db, "watchlist", `${user.uid}_${imdbId}`));
     } catch (e) {
       console.error(e);
     }
@@ -494,18 +560,64 @@ const Watchlist = ({ setView, setMovieId }) => {
 const App = () => {
   const [currentView, setView] = useState("home");
   const [currentMovieId, setMovieId] = useState(null);
+  const [user, setUser] = useState(null);
+  const [authError, setAuthError] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (authenticatedUser) => {
+      setUser(authenticatedUser);
+      setAuthLoading(false);
+    });
+    return unsubscribe;
+  }, []);
+
+  const handleLogin = async (email, password) => {
+    setAuthError(null);
+    try {
+      await signInWithEmailAndPassword(auth, email, password);
+    } catch (err) {
+      setAuthError(err.message || "Failed to sign in.");
+    }
+  };
+
+  const handleSignup = async (email, password) => {
+    setAuthError(null);
+    try {
+      await createUserWithEmailAndPassword(auth, email, password);
+    } catch (err) {
+      setAuthError(err.message || "Failed to create account.");
+    }
+  };
+
+  const handleSignOut = async () => {
+    try {
+      await signOut(auth);
+      setView('home');
+    } catch (err) {
+      console.error("Sign out failed", err);
+    }
+  };
 
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [currentView, currentMovieId]);
 
+  if (authLoading) {
+    return <div className="loading">Authenticating...</div>;
+  }
+
+  if (!user) {
+    return <AuthScreen onLogin={handleLogin} onSignup={handleSignup} authError={authError} />;
+  }
+
   return (
     <div className="app-container">
-      <NavBar currentView={currentView} setView={setView} />
+      <NavBar currentView={currentView} setView={setView} user={user} onSignOut={handleSignOut} />
       <main>
-        {currentView === 'home' && <Home setView={setView} setMovieId={setMovieId} />}
-        {currentView === 'detail' && <MovieDetail id={currentMovieId} setView={setView} />}
-        {currentView === 'watchlist' && <Watchlist setView={setView} setMovieId={setMovieId} />}
+        {currentView === 'home' && <Home user={user} setView={setView} setMovieId={setMovieId} />}
+        {currentView === 'detail' && <MovieDetail user={user} id={currentMovieId} setView={setView} />}
+        {currentView === 'watchlist' && <Watchlist user={user} setView={setView} setMovieId={setMovieId} />}
       </main>
     </div>
   );
